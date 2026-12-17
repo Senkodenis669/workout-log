@@ -205,5 +205,5 @@
     return ()=>{abort.abort();cancelAnimationFrame(raf)};
   }
   if(typeof module!=='undefined')module.exports={bonuses,groupOf};
-  else window.WorkoutArena={mount};
+  else window.WorkoutArena={mount,bonuses};
 })();

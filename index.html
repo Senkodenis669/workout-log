@@ -139,6 +139,7 @@ summary{cursor:pointer;padding:4px 0}
 .atlas .controls button{white-space:nowrap;min-width:42px}
 </style>
 <link rel="stylesheet" href="arena.css">
+<link rel="stylesheet" href="quest.css">
 </head>
 <body>
 <details id="workoutCloud">
@@ -161,6 +162,7 @@ summary{cursor:pointer;padding:4px 0}
 <script src="cloud-config.js"></script>
 <script src="workout-cloud.js"></script>
 <script src="arena.js"></script>
+<script src="quest.js"></script>
 <script>
 /* ---------- справочники ---------- */
 const MUSCLES=[
@@ -313,10 +315,21 @@ function renderTabs(){
   $('#tabs').innerHTML=t.map(([id,n])=>`<button class="${TAB===id?'on':''}" data-tab="${id}">${ICONS[id]}${id==='work'&&S.active?'<span class="dot"></span>':''}${n}</button>`).join('');
 }
 function go(t){preview=null;TAB=t;render();scrollTo(0,0)}
-function render(){disposeArena?.();disposeArena=null;disposeViewer?.();disposeViewer=null;renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg,arena:vArena})[TAB]();afterRender()}
-let disposeArena;
-function afterRender(){if(use3D&&TAB==='body')mountViewer();if(TAB==='prog')drawProgChart();if(TAB==='arena')disposeArena=window.WorkoutArena?.mount($('#arena'),()=>S.workouts,ex)}
-function vArena(){return `<section class="arena" id="arena">
+function render(){if(TAB==='arena'&&gameMode==='quest'&&$('#quest')){disposeArena?.refresh?.();return;}disposeArena?.();disposeArena=null;disposeViewer?.();disposeViewer=null;renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg,arena:vArena})[TAB]();afterRender()}
+let disposeArena, gameMode='quest';
+function afterRender(){if(use3D&&TAB==='body')mountViewer();if(TAB==='prog')drawProgChart();if(TAB==='arena'){const wrap=$('#arena-wrap');const dispose=gameMode==='quest'
+  ?window.WorkoutQuest?.mount($('#quest'),()=>window.WorkoutArena.bonuses(S.workouts,ex))
+  :window.WorkoutArena?.mount($('#arena'),()=>S.workouts,ex);
+  const switchMode=e=>{const target=e.target.closest('[data-game-mode]');if(!target||target.dataset.gameMode===gameMode)return;gameMode=target.dataset.gameMode;render();$('#arena-wrap [aria-pressed="true"]')?.focus();};
+  wrap.addEventListener('click',switchMode);
+  disposeArena=()=>{dispose?.();wrap.removeEventListener('click',switchMode);};
+  disposeArena.refresh=dispose?.refresh;
+}}
+function vArena(){return `<div id="arena-wrap"><div class="quest-switch" aria-label="Режим игры">
+  <button type="button" class="btn" data-game-mode="quest" aria-pressed="${gameMode==='quest'}">Хроники Пепла</button>
+  <button type="button" class="btn" data-game-mode="classic" aria-pressed="${gameMode==='classic'}">Пульс / Арена</button>
+  </div>${gameMode==='quest'?'<section id="quest" class="quest" aria-label="Хроники Пепла"></section>':vClassicArena()}</div>`;}
+function vClassicArena(){return `<section class="arena" id="arena">
   <div class="arena-kicker">РОГАЛИК · ОДИНОЧНЫЙ ЗАБЕГ</div>
   <h1>Пульс / Арена</h1>
   <div class="arena-stage">
