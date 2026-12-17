@@ -36,7 +36,7 @@ h2{font-size:16px;margin:0 0 10px}
 .chip.p{border-color:#5a6475}
 /* tabs */
 nav{position:fixed;left:0;right:0;bottom:0;background:rgba(14,17,22,.92);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:20}
-nav .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
 nav button{padding:10px 0 12px;color:var(--muted);font-size:11.5px;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button svg{width:22px;height:22px}
 nav button.on{color:var(--accent)}
@@ -135,7 +135,10 @@ summary{cursor:pointer;padding:4px 0}
 #workoutCloud input{flex:1 1 155px;min-width:0}
 #workoutCloud [role=status]{display:block;margin:6px 0;color:var(--muted)}
 #workoutCloud [hidden]{display:none!important}
+.atlas .controls{flex-wrap:wrap}
+.atlas .controls button{white-space:nowrap;min-width:42px}
 </style>
+<link rel="stylesheet" href="arena.css">
 </head>
 <body>
 <details id="workoutCloud">
@@ -157,6 +160,7 @@ summary{cursor:pointer;padding:4px 0}
 <script src="catalog.js"></script>
 <script src="cloud-config.js"></script>
 <script src="workout-cloud.js"></script>
+<script src="arena.js"></script>
 <script>
 /* ---------- справочники ---------- */
 const MUSCLES=[
@@ -295,21 +299,40 @@ function figure(map,center,F){
 }
 
 /* ---------- UI ---------- */
-let TAB='body';
+let TAB=location.hash==='#arena'?'arena':'body';
 const $=s=>document.querySelector(s);
 const ICONS={
+ arena:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a4 4 0 0 1 4-3h10a4 4 0 0 1 4 3l1 5a3 3 0 0 1-5 3l-2-2H9l-2 2a3 3 0 0 1-5-3l1-5zM6 11h4m-2-2v4m9-2h.01m3 2h.01"/></svg>',
  body:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="4.5" r="2.5"/><path d="M5 9l7 1 7-1M12 10v5l-3 7M12 15l3 7"/></svg>',
  work:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg>',
  hist:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
  prog:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19l5-6 4 3 7-9"/><path d="M15 7h5v5"/></svg>',
 };
 function renderTabs(){
-  const t=[['body','Тело'],['work','Тренировка'],['hist','История'],['prog','Прогресс']];
+  const t=[['body','Тело'],['work','Тренировка'],['hist','История'],['prog','Прогресс'],['arena','Арена']];
   $('#tabs').innerHTML=t.map(([id,n])=>`<button class="${TAB===id?'on':''}" data-tab="${id}">${ICONS[id]}${id==='work'&&S.active?'<span class="dot"></span>':''}${n}</button>`).join('');
 }
 function go(t){preview=null;TAB=t;render();scrollTo(0,0)}
-function render(){disposeViewer?.();disposeViewer=null;renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg})[TAB]();afterRender()}
-function afterRender(){if(use3D&&TAB==='body')mountViewer();if(TAB==='prog')drawProgChart()}
+function render(){disposeArena?.();disposeArena=null;disposeViewer?.();disposeViewer=null;renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg,arena:vArena})[TAB]();afterRender()}
+let disposeArena;
+function afterRender(){if(use3D&&TAB==='body')mountViewer();if(TAB==='prog')drawProgChart();if(TAB==='arena')disposeArena=window.WorkoutArena?.mount($('#arena'),()=>S.workouts,ex)}
+function vArena(){return `<section class="arena" id="arena">
+  <div class="arena-kicker">РОГАЛИК · ОДИНОЧНЫЙ ЗАБЕГ</div>
+  <h1>Пульс / Арена</h1>
+  <div class="arena-stage">
+    <canvas width="720" height="475" tabindex="0" aria-label="Арена. Движение: WASD, стрелки или перетаскивание"></canvas>
+    <div data-arena-overlay></div>
+  </div>
+  <div class="arena-meta"><span data-arena-hud>Движение: стрелки, WASD или палец по полю</span><button class="btn" type="button" data-arena="pause">Пауза</button></div>
+  <progress max="100" value="0" aria-label="Опыт до следующего уровня"></progress>
+  <div class="card">
+   <h2>Бонусы из дневника</h2>
+   <div class="arena-bonus" data-arena-stats></div>
+   <p class="sub" data-arena-days></p>
+   <p class="sub">Грудь, плечи и трицепс дают урон; спина и бицепс ускоряют выстрелы; ноги дают скорость, а пресс усиливает стартовый щит. Бонусы ограничены: повышать вес ради игры не нужно.</p>
+  </div>
+</section>`;}
+
 
 /* ---- Тело ---- */
 function vBody(){
@@ -427,8 +450,8 @@ function viewer(){
   return `<div class="atlas">
     <div class="loading sub">Загрузка модели…</div>
     <canvas id="body3d" aria-label="Мышцы тела. Список мышц доступен ниже"></canvas>
-    <div class="controls seg"><button value="front">Спереди</button><button value="back">Сзади</button><button value="-" aria-label="Отдалить">−</button><button value="+" aria-label="Приблизить">＋</button></div>
-    <p class="sub">Проведи в сторону для поворота. При увеличении двигай модель вверх и вниз. ${preview?'Нажми на мышцу для подробностей.':'Светлые мышцы свежие, тёмные участки неактивны.'}</p>
+    <div class="controls seg"><button value="front">Спереди</button><button value="back">Сзади</button><button value="-" aria-label="Отдалить">−</button><button value="+" aria-label="Приблизить">＋</button><button value="appearance" type="button" title="Переключить окраску">Анатомия</button><button value="motion" type="button" title="Остановить или запустить анимацию">Пауза</button></div>
+    <p class="sub">Проведи в сторону для поворота. При увеличении двигай модель вверх и вниз. ${preview?'Нажми на мышцу для подробностей.':'В режиме «Анатомия» свежие мышцы окрашены естественно; яркая подсветка показывает нагрузку.'}</p>
     <details class="sub"><summary>О модели и точности</summary>
     <p>Показаны группы мышц. Границы бицепса, трицепса, спины и живота условны. Глубокие мышцы доступны в списке. Нагрузка — оценка по записям, а не диагностика.</p>
     Anatomy: BodyParts3D © The Database Center for Life Science (CC BY 4.0); female organs: Human Reference Atlas 3D Reference Organs, HuBMAP (CC BY 4.0); female body: MakeHuman (CC0). Modified by <a href="https://github.com/MervinR07/open-anatomy-3d">open-anatomy-3d</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Оставлены скелет и группы мышц мужской модели, изменены окраска и деление зон. <a href="LICENSES.txt">Лицензии</a></details>

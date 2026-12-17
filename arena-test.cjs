@@ -1,0 +1,13 @@
+const assert = require('node:assert/strict');
+const {bonuses,groupOf} = require('./arena.js');
+const now=Date.parse('2026-12-17T15:00:00Z');
+const rows=(ids,n)=>ids.map(exId=>({exId,sets:Array.from({length:n},()=>({r:'8',w:'40',done:true}))}));
+const lookup=id=>({legs:{name:'Жим ногами',p:['quads']},push:{name:'Жим на грудь в Смите'},pull:{name:'Подтягивания с противовесом'},core:{name:'Пресс в тренажёре'},other:{name:'Своё',p:['glutes']}})[id];
+const full={date:'2026-12-16T08:00:00Z',exercises:rows(['legs','push','pull','core'],14)};
+assert.equal(groupOf(lookup('other')),'legs');
+assert.deepEqual(bonuses([full,full],lookup,now),{days:1,push:6,pull:6,legs:6,core:6,hp:3});
+assert.deepEqual(bonuses([{...full,date:'2026-11-18'},{...full,date:'2026-12-18'}],lookup,now),{days:0,push:0,pull:0,legs:0,core:0,hp:0});
+assert.deepEqual(bonuses(Array.from({length:10},(_,i)=>({...full,date:new Date(now-i*864e5).toISOString()})),lookup,now),{days:10,push:20,pull:20,legs:20,core:20,hp:18});
+assert.equal(bonuses([{date:full.date,exercises:[{exId:'push',sets:[{done:false}]}]}],lookup,now).days,0);
+const before=JSON.stringify(full);bonuses([full],lookup,now);assert.equal(JSON.stringify(full),before);
+console.log('Arena training rules: groups, deduplication by day, recency, caps, completion filter, read-only.');
