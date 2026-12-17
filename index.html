@@ -130,13 +130,33 @@ select.field{appearance:none}
 .mode{grid-template-columns:1fr 1fr;margin-bottom:8px}
 .controls{grid-template-columns:2fr 2fr 1fr 1fr}
 summary{cursor:pointer;padding:4px 0}
+#workoutCloud{max-width:620px;margin:12px auto;padding:10px 14px}
+#workoutCloud form:not([hidden]){display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#workoutCloud input{flex:1 1 155px;min-width:0}
+#workoutCloud [role=status]{display:block;margin:6px 0;color:var(--muted)}
+#workoutCloud [hidden]{display:none!important}
 </style>
 </head>
 <body>
+<details id="workoutCloud">
+ <summary>Синхронизация</summary>
+ <p role="status" aria-live="polite">Данные сохраняются только в этом браузере.</p>
+ <form hidden>
+  <input class="field" name="email" type="email" autocomplete="username" placeholder="Почта" aria-label="Почта" required>
+  <input class="field" name="password" type="password" autocomplete="current-password" placeholder="Пароль" aria-label="Пароль" required>
+  <button class="btn" type="submit">Войти</button>
+ </form>
+ <button class="btn" type="button" data-cloud="sync" hidden>Обновить</button>
+ <button class="btn" type="button" data-cloud="adopt" hidden>Скопировать местные записи</button>
+ <button class="btn" type="button" data-cloud="restore" hidden>Загрузить облачную версию</button>
+ <button class="btn" type="button" data-cloud="logout" hidden>Выйти</button>
+</details>
 <div id="app"></div>
 <nav><div class="in" id="tabs"></div></nav>
 <div id="layer"></div>
 <script src="catalog.js"></script>
+<script src="cloud-config.js"></script>
+<script src="workout-cloud.js"></script>
 <script>
 /* ---------- справочники ---------- */
 const MUSCLES=[
@@ -200,8 +220,8 @@ const DEFAULT_TPL=[
 const LS='trenlog.v1';
 function def(){return{workouts:[],active:null,templates:DEFAULT_TPL.map(t=>({...t,ex:[...t.ex]})),customEx:[],soreness:[]}}
 function load(){try{const d=JSON.parse(localStorage.getItem(LS));if(d)return Object.assign(def(),d)}catch(e){}return def()}
-let S=load();
-function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){if(!save.warned){save.warned=1;toast('Браузер не даёт сохранять данные')}}}
+let S=load(), cloud=null;
+function save(){if(cloud?.save())return;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){if(!save.warned){save.warned=1;toast('Браузер не даёт сохранять данные')}}}
 const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const allEx=()=>[...EX_BASE,...S.customEx];
 const ex=id=>EXMAP[id]||S.customEx.find(e=>e.id===id)||{id,name:'(удалено)',type:'w',p:[],s:[]};
@@ -602,7 +622,7 @@ document.addEventListener('click',e=>{
     case'edit':{if(S.active){toast('Сначала заверши текущую тренировку');break}const w=S.workouts.find(w=>w.id===d.id);S.workouts=S.workouts.filter(x=>x!==w);S.active={...w,started:null};save();go('work');break}
     case'delW':if(confirm('Удалить тренировку из истории?')){S.workouts=S.workouts.filter(w=>w.id!==d.id);save();render()}break;
     case'export':{const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const u=URL.createObjectURL(blob);const l=document.createElement('a');l.href=u;l.download='trenirovki-'+new Date().toISOString().slice(0,10)+'.json';l.click();setTimeout(()=>URL.revokeObjectURL(u),1000);break}
-    case'import':{const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{try{const d=JSON.parse(await f.files[0].text());if(!Array.isArray(d.workouts))throw 0;S=Object.assign(def(),d);save();render();toast('Данные загружены')}catch(err){toast('Не получилось прочитать файл')}};f.click();break}
+    case'import':{const f=document.createElement('input');f.type='file';f.accept='.json,application/json';f.onchange=async()=>{try{const d=JSON.parse(await f.files[0].text());if(!Array.isArray(d.workouts))throw 0;if(!confirm('Импорт заменит текущий дневник. Продолжить?'))return;S=Object.assign(def(),d);save();render();toast('Данные загружены')}catch(err){toast('Не получилось прочитать файл')}};f.click();break}
     case'wipe':if(confirm('Стереть ВСЕ тренировки и настройки? Это нельзя отменить.')){S=def();save();render()}break;
   }
 });
@@ -614,6 +634,8 @@ document.addEventListener('input',e=>{
 });
 setInterval(()=>{const el=$('#timer');if(el&&S.active?.started){const s=Math.floor((Date.now()-S.active.started)/1000);el.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`}else if(el)el.textContent=''},1000);
 render();
+cloud=window.initWorkoutCloud?.({loadGuest:load,getState:()=>S,
+  setState:s=>{S=Object.assign(def(),s);render()},defaults:def});
 </script>
 </body>
 </html>
