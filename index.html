@@ -117,19 +117,35 @@ nav .dot{position:absolute;margin-left:18px;margin-top:-2px;width:8px;height:8px
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#2b3240;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:50;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.4);display:flex;gap:12px;align-items:center;white-space:nowrap}
 .empty{text-align:center;color:var(--muted);padding:26px 10px}
 select.field{appearance:none}
+#body3d{display:block;width:100%;height:clamp(320px,51vh,510px);touch-action:none;cursor:grab;background:radial-gradient(ellipse,#283442,transparent 70%)}
+.atlas{position:relative}
+.loading{position:absolute;top:45%;width:100%;text-align:center}
+.atlas a,.roles button{color:var(--accent)}
+.roles{font-size:13px;color:var(--muted);margin:4px 0}
+.roles button{padding:2px 0}
+.pick{content-visibility:auto;contain-intrinsic-size:auto 125px}
+.pick>.btn{min-width:42px;height:42px;font-size:19px}
+.filters{margin:10px 0}
+.filters select.field{min-width:0;appearance:auto;font-size:13px}
+.mode{grid-template-columns:1fr 1fr;margin-bottom:8px}
+.controls{grid-template-columns:2fr 2fr 1fr 1fr}
+summary{cursor:pointer;padding:4px 0}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <nav><div class="in" id="tabs"></div></nav>
 <div id="layer"></div>
+<script src="catalog.js"></script>
 <script>
 /* ---------- справочники ---------- */
 const MUSCLES=[
  ['chest','Грудь',72],['delts','Плечи',48],['traps','Трапеции',60],['lats','Широчайшие',72],
  ['biceps','Бицепс',48],['triceps','Трицепс',48],['forearms','Предплечья',36],['abs','Пресс',36],
  ['obliques','Косые',36],['lowerback','Поясница',72],['glutes','Ягодицы',72],['quads','Квадрицепс',72],
- ['hamstrings','Бицепс бедра',72],['calves','Икры',40]
+ ['hamstrings','Задняя часть бедра',72],['calves','Икры',40],
+ ['adductors','Приводящие',48],['shin','Передняя голень',36],
+ ['cuff','Манжета плеча',48],['hipflex','Сгибатели бедра',48]
 ].map(([id,name,rec])=>({id,name,rec}));
 const MN=Object.fromEntries(MUSCLES.map(m=>[m.id,m]));
 
@@ -168,7 +184,11 @@ const EX_BASE=[
  ['plank','Планка','t',['abs'],['obliques','lowerback','delts'],1],
  ['hyper','Гиперэкстензия','b',['lowerback'],['glutes','hamstrings']],
  ['run','Бег','t',['quads','calves'],['hamstrings','glutes'],10],
-].map(([id,name,type,p,s,tScale])=>({id,name,type,p,s,tScale}));
+].map(([id,name,type,p,s,tScale])=>({id,name,type,p,s,tScale,tip:baseTips[id]}));
+for(const [gear,ids] of Object.entries(equipment)){
+  for(const id of ids.split(' '))EX_BASE.find(e=>e.id===id).gear=gear
+}
+EX_BASE.push(...extraExercises)
 const EXMAP=Object.fromEntries(EX_BASE.map(e=>[e.id,e]));
 const DEFAULT_TPL=[
  {id:'tpl_up',name:'Верх тела',ex:['bench','row','ohp','latpull','curl','pushdown']},
@@ -204,7 +224,7 @@ function fatigue(now=Date.now()){
   for(const s of S.soreness){const h=(now-s.ts)/36e5;if(h<0||h>48)continue;const v=s.lvl*33*(1-h/48);if(v>F[s.m])F[s.m]=v}
   return F;
 }
-function recoverIn(m){for(let h=0;h<=168;h+=2){if(fatigue(Date.now()+h*36e5)[m]<15)return h}return 168}
+function recoverIn(m){for(let h=2;h<=168;h+=2){if(fatigue(Date.now()+h*36e5)[m]<15)return h}return 168}
 function lastTrained(m){let t=0;for(const w of sessions())for(const x of w.exercises){const e=ex(x.exId);if((e.p.includes(m)||e.s.includes(m))&&x.sets.some(s=>s.done)){t=Math.max(t,new Date(w.date).getTime())}}return t}
 function weekSets(days=7){const W={};MUSCLES.forEach(m=>W[m.id]=0);const from=Date.now()-days*864e5;
   for(const w of sessions()){if(new Date(w.date)<from)continue;for(const x of w.exercises){const e=ex(x.exId);const n=x.sets.filter(s=>s.done).length;if(e.type==='t')continue;e.p.forEach(m=>W[m]+=n);e.s.forEach(m=>W[m]+=n*.5)}}return W}
@@ -267,42 +287,60 @@ function renderTabs(){
   const t=[['body','Тело'],['work','Тренировка'],['hist','История'],['prog','Прогресс']];
   $('#tabs').innerHTML=t.map(([id,n])=>`<button class="${TAB===id?'on':''}" data-tab="${id}">${ICONS[id]}${id==='work'&&S.active?'<span class="dot"></span>':''}${n}</button>`).join('');
 }
-function go(t){TAB=t;render();scrollTo(0,0)}
-function render(){renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg})[TAB]();afterRender()}
-function afterRender(){if(TAB==='prog')drawProgChart()}
+function go(t){preview=null;TAB=t;render();scrollTo(0,0)}
+function render(){disposeViewer?.();disposeViewer=null;renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg})[TAB]();afterRender()}
+function afterRender(){if(use3D&&TAB==='body')mountViewer();if(TAB==='prog')drawProgChart()}
 
 /* ---- Тело ---- */
 function vBody(){
   const F=fatigue();
   const list=MUSCLES.map(m=>({...m,v:F[m.id]})).sort((a,b)=>b.v-a.v);
   const fresh=list.filter(m=>m.v<15);
+  if(preview)return `<h1>${esc(preview.name)}</h1>
+    <div class="card">
+      <div style="color:var(--accent)">● Основные · ${preview.p.map(id=>MN[id].name).join(', ')}</div>
+      ${preview.s.length?`<div style="color:#62ccff">● Помогают · ${preview.s.map(id=>MN[id].name).join(', ')}</div>`:''}
+      ${viewer()}
+      <p>${esc(preview.tip)}</p>
+      ${fromWorkout?'<button class="btn primary block" data-tab="work">Вернуться к тренировке</button>':`<button class="btn primary block" data-act="addEx" data-id="${esc(preview.id)}">Добавить в тренировку</button>`}
+    </div>
+    <div class="row"><button class="btn" data-act="catalog">К каталогу</button><button class="btn" data-tab="body">Состояние мышц</button></div>`
   return `<h1>Состояние мышц</h1>
-  <div class="card"><div class="figs">
+  <div class="card">
+    <div class="seg mode"><button class="${use3D?'':'on'}" data-act="flat">Схема</button><button class="${use3D?'on':''}" data-act="model">3D-модель</button></div>
+    ${use3D?viewer():`<div class="figs">
     <div class="fig">${figure(FRONT,FRONT_C,F)}<span>Спереди</span></div>
-    <div class="fig">${figure(BACK,{},F)}<span>Сзади</span></div></div>
+    <div class="fig">${figure(BACK,{},F)}<span>Сзади</span></div></div>`}
     <div class="legend">Свежая<div class="bar"></div>Забита</div>
     <div class="sub" style="margin-top:8px">Нажми на мышцу — увидишь детали и сможешь отметить, как она ощущается.</div>
   </div>
   <button class="btn primary block" data-act="goWork" style="margin-bottom:12px">${S.active?'Продолжить тренировку':'Начать тренировку'}</button>
+  <button class="btn block" data-act="pickEx" style="margin-bottom:12px">Каталог упражнений · ${EX_BASE.length+S.customEx.length}</button>
   ${fresh.length?`<div class="card"><h2>Готовы к нагрузке</h2>${fresh.map(m=>`<span class="chip" data-m="${m.id}">${m.name}</span>`).join('')}</div>`:''}
   <div class="card mlist"><h2>Нагрузка по мышцам</h2>${list.map(m=>`<div class="it" data-m="${m.id}"><span class="nm">${m.name}</span><div class="meter"><i style="width:${Math.max(2,m.v)}%;background:${color(m.v)}"></i></div><span class="pc">${Math.round(m.v)}%</span></div>`).join('')}</div>`;
 }
 function muscleSheet(m){
-  const F=fatigue(),v=F[m],ws=weekSets()[m],rec=recoverIn(m);
+  const F=fatigue(),v=F[m],ws=weekSets()[m],rec=v>=15?recoverIn(m):0;
   const cur=S.soreness.find(s=>s.m===m&&Date.now()-s.ts<48*36e5);
-  const exs=allEx().filter(e=>e.p.includes(m));
+  const exs=allEx().filter(e=>e.p.includes(m)),other=allEx().filter(e=>e.s.includes(m))
+  const [title,action,tip]=anatomy[m]
   sheet(`<div class="row"><h2 style="margin:0">${MN[m].name}</h2><span class="spacer"></span><span class="chip" style="background:${color(v)};color:#111;border:0;font-weight:700">${Math.round(v)}%</span></div>
   <p class="sub" style="margin:6px 0 12px">${status(v)} · тренировалась ${ago(lastTrained(m))}${v>=15?` · восстановится примерно через ${rec<24?rec+' ч':Math.round(rec/24*10)/10+' дн.'}`:''} · подходов за неделю: ${Math.round(ws*10)/10}</p>
   <div class="sub" style="margin-bottom:6px">Как ощущается сейчас?</div>
   <div class="seg">${['Норм','Слегка','Заметно','Сильно болит'].map((n,i)=>`<button class="${(cur?cur.lvl:0)===i?'on':''}" data-act="sore" data-m="${m}" data-l="${i}">${n}</button>`).join('')}</div>
-  <h2 style="margin-top:16px">Упражнения</h2>
-  ${exs.map(e=>`<div class="pick"><div style="flex:1"><div class="nm">${esc(e.name)}</div><div class="ms">${e.p.concat(e.s).map(x=>MN[x].name).join(', ')}</div></div><button class="btn sm" data-act="addEx" data-id="${e.id}">+ в тренировку</button></div>`).join('')}`);
+  <h2 style="margin-top:16px">${title}</h2>
+  <p>${action}</p><p class="sub">${tip}</p>
+  <button class="btn sm" data-act="pickEx">Весь каталог</button>
+  <button class="btn sm" data-act="close">Закрыть</button>
+  <h2 style="margin-top:16px">Основная нагрузка · ${exs.length}</h2>
+  ${exs.map(exerciseRow).join('')}
+  ${other.length?`<h2 style="margin-top:16px">Вспомогательная нагрузка · ${other.length}</h2>${other.map(exerciseRow).join('')}`:''}`);
 }
 
 /* ---- Тренировка ---- */
 function toLocal(iso){const d=new Date(iso);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)}
-function lastOf(exId,excludeId){for(const w of sorted()){if(w.id===excludeId)continue;const x=w.exercises.find(x=>x.exId===exId);if(x&&x.sets.some(s=>s.done))return{w,x}}return null}
-function fmtSet(e,s){if(e.type==='t')return`${s.r||0} мин`;if(e.type==='b')return num(s.w)?`${s.r}×+${s.w}кг`:`${s.r||0}`;return`${s.w||0}×${s.r||0}`}
+function lastOf(exId,excludeId,history=sorted()){for(const w of history){if(w.id===excludeId)continue;const x=w.exercises.find(x=>x.exId===exId);if(x&&x.sets.some(s=>s.done))return{w,x}}return null}
+function fmtSet(e,s){if(e.gear==='Гравитрон')return `${s.r} × помощь ${s.w||0} кг`;if(e.type==='t')return`${s.r||0} мин`;if(e.type==='b')return num(s.w)?`${s.r}×+${s.w}кг`:`${s.r||0}`;return`${s.w||0}×${s.r||0}`}
 function newExEntry(exId){const l=lastOf(exId);const sets=l?l.x.sets.filter(s=>s.done).map(s=>({w:s.w,r:s.r,done:false})):[0,1,2].map(()=>({w:'',r:'',done:false}));return{exId,sets}}
 function startWorkout(tpl){
   S.active={id:uid(),name:tpl?tpl.name:'Тренировка',date:new Date().toISOString(),started:Date.now(),exercises:tpl?tpl.ex.map(newExEntry):[]};
@@ -319,17 +357,19 @@ function vWork(){
     </div>
     <div class="sub" style="text-align:center">Прошедшую тренировку тоже можно записать — просто поменяй дату и время.</div>`;
   }
+  const history=sorted()
   return `<div class="top"><input type="text" value="${esc(a.name)}" data-f="name" aria-label="Название"><span class="timer" id="timer"></span></div>
   <div class="row" style="margin-bottom:12px"><input class="field" type="datetime-local" value="${toLocal(a.date)}" data-f="date" style="flex:1"></div>
-  ${a.exercises.map((x,i)=>exCard(x,i)).join('')||'<div class="empty">Добавь первое упражнение 👇</div>'}
+  ${a.exercises.map((x,i)=>exCard(x,i,history)).join('')||'<div class="empty">Добавь первое упражнение 👇</div>'}
   <button class="btn block" data-act="pickEx" style="margin-bottom:10px">+ Добавить упражнение</button>
   <div class="row" style="margin-bottom:10px"><button class="btn" style="flex:1" data-act="saveTpl">Сохранить как программу</button><button class="btn danger" data-act="cancelWork">Отменить</button></div>
   <button class="btn primary block" data-act="finish">Завершить тренировку ✓</button>`;
 }
-function exCard(x,i){
-  const e=ex(x.exId),l=lastOf(x.exId,S.active.id);
-  const H=e.type==='w'?['кг','повт']:e.type==='b'?['доп. кг','повт']:[null,'мин'];
+function exCard(x,i,history){
+  const e=ex(x.exId),l=lastOf(x.exId,S.active.id,history);
+  const H=e.gear==='Гравитрон'?['помощь, кг','повт']:e.type==='w'?['кг','повт']:e.type==='b'?['доп. кг','повт']:[null,'мин'];
   return `<div class="ex" data-i="${i}"><div class="row"><div class="t" style="flex:1">${esc(e.name)}</div><button class="del" data-act="rmEx" data-i="${i}" title="Убрать">✕</button></div>
+  <details class="sub"><summary>Техника и мышцы</summary>${esc(e.tip)} <button class="chip" data-act="preview" data-id="${esc(e.id)}">Мышцы в 3D</button></details>
   <div class="prev">${e.p.map(m=>MN[m].name).join(', ')}${l?` · прошлый раз: ${l.x.sets.filter(s=>s.done).map(s=>fmtSet(e,s)).join(', ')}`:''}</div>
   <table class="sets"><tr><th>#</th>${H[0]?`<th>${H[0]}</th>`:''}<th>${H[1]}</th><th>✓</th><th></th></tr>
   ${x.sets.map((s,j)=>`<tr class="${s.done?'done':''}"><td class="n">${j+1}</td>
@@ -339,19 +379,73 @@ function exCard(x,i){
     <td><button class="del" data-act="rmSet" data-i="${i}" data-j="${j}">−</button></td></tr>`).join('')}</table>
   <button class="btn sm" style="margin-top:8px" data-act="addSet" data-i="${i}">+ подход</button></div>`;
 }
+let use3D=false, disposeViewer, preview, fromWorkout
+async function mountViewer(){
+  const canvas=$('#body3d')
+  if(!canvas)return
+  try{
+    const {show}=await import('./viewer.mjs')
+    if(!canvas.isConnected)return
+    const F=fatigue()
+    const colors=Object.fromEntries(MUSCLES.map(({id})=>[id,F[id]<3?'#aab8ca':color(F[id])]))
+    if(preview){
+      for(const id in colors)colors[id]=preview.p.includes(id)?'#c6f432':preview.s.includes(id)?'#62ccff':'#667386'
+    }
+    const dispose=await show(canvas,colors,muscleSheet)
+    if(canvas.isConnected)disposeViewer=dispose
+    else dispose?.()
+  }catch(error){
+    if(!canvas.isConnected)return
+    console.warn(error)
+    use3D=false
+    preview=null
+    render()
+    toast('3D недоступно. Открыта схема мышц')
+  }
+}
+function viewer(){
+  return `<div class="atlas">
+    <div class="loading sub">Загрузка модели…</div>
+    <canvas id="body3d" aria-label="Мышцы тела. Список мышц доступен ниже"></canvas>
+    <div class="controls seg"><button value="front">Спереди</button><button value="back">Сзади</button><button value="-" aria-label="Отдалить">−</button><button value="+" aria-label="Приблизить">＋</button></div>
+    <p class="sub">Проведи в сторону для поворота. При увеличении двигай модель вверх и вниз. ${preview?'Нажми на мышцу для подробностей.':'Светлые мышцы свежие, тёмные участки неактивны.'}</p>
+    <details class="sub"><summary>О модели и точности</summary>
+    <p>Показаны группы мышц. Границы бицепса, трицепса, спины и живота условны. Глубокие мышцы доступны в списке. Нагрузка — оценка по записям, а не диагностика.</p>
+    Anatomy: BodyParts3D © The Database Center for Life Science (CC BY 4.0); female organs: Human Reference Atlas 3D Reference Organs, HuBMAP (CC BY 4.0); female body: MakeHuman (CC0). Modified by <a href="https://github.com/MervinR07/open-anatomy-3d">open-anatomy-3d</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Оставлены скелет и группы мышц мужской модели, изменены окраска и деление зон. <a href="LICENSES.txt">Лицензии</a></details>
+  </div>`
+}
+function exerciseRow(e){
+  const links=ids=>ids.filter(id=>MN[id]).map(id=>`<button data-act="muscle" data-m="${esc(id)}">${MN[id].name}</button>`).join(', ')
+  return `<div class="pick">
+    <div style="flex:1;min-width:0;overflow-wrap:anywhere">
+      <div class="ms">${esc(e.gear||'Своё упражнение')}</div>
+      <div class="nm">${esc(e.name)}</div>
+      <div class="roles">Основные · ${links(e.p)}${e.s.length?'<br>Помогают · '+links(e.s):''}</div>
+      <button class="chip" data-act="preview" data-id="${esc(e.id)}">Мышцы в 3D</button>
+      ${e.tip?`<details class="sub"><summary>Техника</summary>${esc(e.tip)}</details>`:''}
+    </div>
+    <button class="btn sm" data-act="addEx" data-id="${esc(e.id)}" aria-label="Добавить ${esc(e.name)}">＋</button>
+  </div>`
+}
 function pickEx(){
-  let q='',mf='';
-  const draw=()=>{
-    const list=allEx().filter(e=>(!q||e.name.toLowerCase().includes(q))&&(!mf||e.p.includes(mf)||e.s.includes(mf)));
-    $('#pl').innerHTML=list.map(e=>`<div class="pick" data-act="addEx" data-id="${e.id}"><div style="flex:1"><div class="nm">${esc(e.name)}</div><div class="ms">${e.p.map(m=>MN[m].name).join(', ')}${e.s.length?' · '+e.s.map(m=>MN[m].name).join(', '):''}</div></div><span class="chip">+</span></div>`).join('')||'<div class="empty">Ничего не нашлось</div>';
-    document.querySelectorAll('#mf .chip').forEach(c=>c.classList.toggle('on',c.dataset.v===mf));
-  };
-  sheet(`<h2>Добавить упражнение</h2><input class="field" id="q" placeholder="Поиск…" style="margin-bottom:8px">
-   <div id="mf" style="margin-bottom:6px"><span class="chip" data-v="">Все</span>${MUSCLES.map(m=>`<span class="chip" data-v="${m.id}">${m.name}</span>`).join('')}</div>
-   <div id="pl"></div><button class="btn block" data-act="customEx" style="margin-top:10px">+ Своё упражнение</button>`);
-  $('#q').oninput=e=>{q=e.target.value.toLowerCase().trim();draw()};
-  $('#mf').onclick=e=>{const c=e.target.closest('.chip');if(c){mf=c.dataset.v;draw()}};
-  draw();
+  const normalize=s=>s.toLowerCase().replaceAll('ё','е').trim()
+  const items=allEx().map(e=>({e,search:normalize([e.name,e.gear,...e.p.concat(e.s).flatMap(id=>[MN[id]?.name,anatomy[id]?.[0]])].join(' '))}))
+  const gears=[...new Set(items.map(({e})=>e.gear).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'))
+  sheet(`<div class="row"><h2>Каталог упражнений</h2><span class="spacer"></span><button class="btn sm" data-act="close">Закрыть</button></div>
+    <input class="field" id="q" placeholder="Упражнение, мышца или тренажёр" type="search">
+    <div class="row filters"><select id="mf" class="field" aria-label="Мышца"><option value="">Все мышцы</option>${MUSCLES.map(m=>`<option value="${m.id}">${m.name}</option>`).join('')}</select>
+    <select id="gear" class="field" aria-label="Оборудование"><option value="">Всё оборудование</option>${gears.map(g=>`<option>${esc(g)}</option>`).join('')}</select></div>
+    <label class="sub"><input type="checkbox" id="mainOnly"> Только основная нагрузка при выборе мышцы</label>
+    <div class="row filters"><span id="count" class="sub"></span><span class="spacer"></span><button class="btn sm" data-act="customEx">＋ Своё упражнение</button></div>
+    <div id="pl"></div>`)
+  function draw(){
+    const words=normalize($('#q').value).split(/\s+/),m=$('#mf').value,g=$('#gear').value,main=$('#mainOnly').checked
+    const list=items.filter(({e,search})=>(!g||g===e.gear)&&(!m||e.p.includes(m)||(!main&&e.s.includes(m)))&&words.every(word=>search.includes(word)))
+    $('#count').textContent=`Найдено: ${list.length}`
+    $('#pl').innerHTML=list.map(({e})=>exerciseRow(e)).join('')||'<p class="empty">Попробуй изменить фильтры</p>'
+  }
+  $('.sheet').oninput=draw
+  draw()
 }
 function customExSheet(){
   const sel={p:new Set(),s:new Set()};
@@ -366,6 +460,7 @@ function customExSheet(){
     const e={id:'c_'+uid(),name,type:$('#ct').value,p:[...sel.p],s:[...sel.s].filter(m=>!sel.p.has(m)),tScale:10};S.customEx.push(e);save();addEx(e.id)};
 }
 function addEx(id){
+  preview=null
   if(!S.active)S.active={id:uid(),name:'Тренировка',date:new Date().toISOString(),started:Date.now(),exercises:[]};
   S.active.exercises.push(newExEntry(id));save();closeSheet();TAB='work';render();
   setTimeout(()=>{const c=document.querySelectorAll('.ex');c[c.length-1]?.scrollIntoView({behavior:'smooth',block:'center'})},50);
@@ -391,7 +486,7 @@ function restTimer(sec=90){
 }
 
 /* ---- История ---- */
-function volume(w){let v=0;for(const x of w.exercises){const e=ex(x.exId);if(e.type==='t')continue;for(const s of x.sets)if(s.done)v+=num(s.w)*num(s.r)}return v}
+function volume(w){let v=0;for(const x of w.exercises){const e=ex(x.exId);if(e.type==='t'||e.gear==='Гравитрон')continue;for(const s of x.sets)if(s.done)v+=num(s.w)*num(s.r)}return v}
 function vHist(){
   const ws=sorted();
   return `<h1>История</h1>${ws.length?ws.map(w=>{const d=new Date(w.date);
@@ -433,16 +528,16 @@ function vProg(){
 }
 function drawProgChart(){
   const sel=$('#pex');if(!sel)return;sel.onchange=()=>{progEx=sel.value;drawProgChart()};
-  const e=ex(progEx);const pts=[];
+  const e=ex(progEx),weighted=e.type==='w'&&e.gear!=='Гравитрон';const pts=[];
   for(const w of [...S.workouts].sort((a,b)=>new Date(a.date)-new Date(b.date))){const x=w.exercises.find(x=>x.exId===progEx);if(!x)continue;
     const ds=x.sets.filter(s=>s.done);if(!ds.length)continue;
-    let v;if(e.type==='w')v=Math.max(...ds.map(s=>num(s.w)*(1+num(s.r)/30)));else v=Math.max(...ds.map(s=>num(s.r)));
+    let v;if(weighted)v=Math.max(...ds.map(s=>num(s.w)*(1+num(s.r)/30)));else v=Math.max(...ds.map(s=>num(s.r)));
     pts.push({t:new Date(w.date).getTime(),v:Math.round(v*10)/10,mw:Math.max(...ds.map(s=>num(s.w))),mr:Math.max(...ds.map(s=>num(s.r))),vol:ds.reduce((a,s)=>a+num(s.w)*num(s.r),0)})}
-  const label=e.type==='w'?'Расчётный максимум на 1 повтор, кг':e.type==='t'?'Лучший подход, мин':'Макс. повторов за подход';
+  const label=weighted?'Расчётный максимум на 1 повтор, кг':e.type==='t'?'Лучший подход, мин':'Макс. повторов за подход';
   $('#pch').innerHTML=`<div class="sub" style="margin-bottom:4px">${label}</div>`+lineChart(pts);
   const best=k=>pts.length?Math.max(...pts.map(p=>p[k])):0;
   const first=pts[0]?.v||0,last=pts[pts.length-1]?.v||0,diff=first?Math.round((last-first)/first*100):0;
-  $('#precs').innerHTML=(e.type==='w'?`<div><b>${best('mw')} кг</b><span>макс. вес</span></div><div><b>${best('v')} кг</b><span>лучший расчётный 1ПМ</span></div>`:`<div><b>${best('mr')}</b><span>${e.type==='t'?'макс. минут':'макс. повторов'}</span></div><div><b>${best('mw')||'—'}</b><span>макс. доп. вес</span></div>`)+
+  $('#precs').innerHTML=(weighted?`<div><b>${best('mw')} кг</b><span>макс. вес</span></div><div><b>${best('v')} кг</b><span>лучший расчётный 1ПМ</span></div>`:`<div><b>${best('mr')}</b><span>${e.type==='t'?'макс. минут':'макс. повторов'}</span></div><div><b>${best('mw')||'—'}</b><span>${e.gear==='Гравитрон'?'макс. помощь, кг':'макс. доп. вес'}</span></div>`)+
    `<div><b>${pts.length}</b><span>тренировок с ним</span></div><div><b style="color:${diff>=0?'var(--ok)':'var(--danger)'}">${diff>=0?'+':''}${diff}%</b><span>с первой записи</span></div>`;
 }
 function lineChart(pts){
@@ -480,6 +575,11 @@ document.addEventListener('click',e=>{
   if(!b){const m=e.target.closest('[data-m]');if(m&&!e.target.closest('.sheet'))muscleSheet(m.dataset.m);return}
   const d=b.dataset,a=S.active,i=+d.i,j=+d.j;
   switch(d.act){
+    case'preview':fromWorkout=TAB==="work"&&!b.closest(".sheet");closeSheet();preview=ex(d.id);use3D=true;TAB='body';render();scrollTo(0,0);break;
+    case'catalog':go('body');pickEx();break;
+    case'model':case'flat':use3D=d.act==='model';render();break;
+    case'close':closeSheet();break;
+    case'muscle':muscleSheet(d.m);break;
     case'goWork':go('work');break;
     case'startEmpty':startWorkout(null);break;
     case'startTpl':startWorkout(S.templates.find(t=>t.id===d.id));break;
