@@ -1,29 +1,75 @@
-/* Tactical campaign. Workout data is read-only. Only game unlock IDs are saved locally. */
+/* Tactical campaign. Workout data is read-only. Special rewards are derived from finished workout history. */
 (() => {
 'use strict';
-const classes = {
- knight:['Рыцарь','⚔','Контрудар: урон и щит. Устойчивый боец.',76,10,'Контрудар'],
- rogue:['Следопыт','➶','Засада: пробивает броню и уклоняется от ответа.',62,12,'Засада'],
- mage:['Маг','✧','Пламя: мощный удар и ожог на два хода.',64,9,'Пламя']
+const weapons = {
+ sword:['Меч',11,'Надёжный удар.'],
+ bow:['Лук',10,'Обычные удары пробивают броню.'],
+ staff:['Посох',9,'+4 урона ко всем способностям.'],
+ edge:['Клинок прогресса',13,'Первый удар в каждом бою наносит ещё +6 урона.','record'],
+ starstaff:['Посох созвездий',11,'Способности наносят +4 урона и пробивают броню.','variety']
+};
+const skills = {
+ counter:['Контрудар','Школа рыцаря: удар и 12 щита.'],
+ ambush:['Засада','Школа следопыта: пробивает броню и уклоняется от ответного удара.'],
+ flame:['Пламя','Школа мага: удар и ожог на два хода.'],
+ storm:['Громовой шаг','Высшая школа: удар, уклонение и сохраняет 1 заряд.','sessions'],
+ aegis:['Клятва стража','Высшая школа: удар, 18 щита и +8 HP.','balance']
 };
 const relics = {
- thorn:['Щит терновника','Блок отражает 6 урона, если враг атакует.','◇'],
- pact:['Печать демона','Способность даёт +9 урона, но стоит 4 HP.','♢'],
- lens:['Око автомата','Каждая способность пробивает броню и наносит +4 урона.','◉'],
- flask:['Кубок эха','Зелье восстанавливает на 12 HP больше.','❖'],
- moon:['Лунный кинжал','Первый обычный удар в каждом бою наносит +12 урона.','☾'],
- ember:['Сердце кузни','При входе в бой даёт 9 щита на первый ход.','◆'],
- banner:['Знамя дозора','Раз в каждом бою спасает от гибели и оставляет 10 HP.','⚑'],
- crown:['Осколок бога','Начинай каждый бой с полным зарядом способности.','✶'],
- map:['Сапоги тропника','При входе в каждый бой восстанавливает 7 HP.','◈']
+ thorn:['Щит терновника','Блок отражает 6 урона, если враг атакует.','habit'],
+ banner:['Знамя дозора','Раз в каждом бою спасает от гибели и оставляет 10 HP.','weeks']
 };
-const trials = {
- hunter:['Чистая победа','Победи Короля клыков, не используя зелье до этой победы.','thorn'],
- abyss:['Через пламя','Победи Вельдара.','pact'],
- iron:['Сбой системы','Победи Архивариуса.','lens'],
- divine:['Сумерки богов','Победи Астраэля.','crown'],
- habit:['Ритм дозора','Отметь завершённые подходы в три разных дня за 28 дней.','banner']
+const goals = {
+ habit:['Первый рубеж','3 разных дня с завершёнными тренировками.','Щит терновника',3],
+ sessions:['Ветеран зала','12 разных дней с завершёнными тренировками.','Громовой шаг',12],
+ weeks:['Верность ритму','Тренировки в 4 разных календарных неделях.','Знамя дозора',4],
+ balance:['Сбалансированный атлет','Тренировки всех 4 групп: жим, тяга, ноги и корпус.','Клятва стража',4],
+ variety:['Арсенал движений','8 разных упражнений с завершёнными подходами.','Посох созвездий',8],
+ record:['Личный прогресс','Улучшить результат в 2 упражнениях: больше вес при тех же повторах или больше повторов с тем же весом в разные дни.','Клинок прогресса',2]
 };
+const DAY=864e5;
+const amount=v=>typeof v==='number'?v:typeof v==='string'&&/^\d+(?:[.,]\d+)?$/.test(v.trim())?Number(v.trim().replace(',','.')):NaN;
+function gymProgress(workouts,getExercise,groupOf,now=Date.now()){
+ const days=new Set(),weeks=new Set(),groups=new Set(),seen=new Set(),records=new Set(),sets=new Map();
+ const today=new Date(now).toISOString().slice(0,10);
+ for(const w of workouts||[]){
+   const d=typeof w?.date==='string'?w.date.slice(0,10):'',t=Date.parse(d);
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d||d>today)continue;
+   for(const row of w.exercises||[]){
+     const completed=(row.sets||[]).filter(s=>s.done===true);
+     if(completed.length===0)continue;
+     days.add(d);
+     weeks.add(Math.floor((t+3*DAY)/(7*DAY)));
+     const ex=getExercise(row.exId), group=groupOf(ex);
+     if(group&&['push','pull','legs','core'].includes(group))groups.add(group);
+     if(!row.exId||!ex||ex.name==='(удалено)')continue;
+     seen.add(row.exId);
+     if(ex.type!=='w'||/гравитрон|с помощью|ассист/i.test(ex.gear||''))continue;
+     for(const s of completed){
+       const w=amount(s.w), r=amount(s.r);
+       if(!(w>0)||!Number.isInteger(r)||r<=0)continue;
+       if(!sets.has(row.exId))sets.set(row.exId,[]);
+       sets.get(row.exId).push({d,w,r});
+     }
+   }
+ }
+ for(const [id,rows] of sets){
+   rows.sort((a,b)=>a.d.localeCompare(b.d));
+   const bestW=new Map(),bestR=new Map();
+   let index=0;
+   while(index<rows.length){
+     let end=index+1;
+     while(end<rows.length&&rows[end].d===rows[index].d)end++;
+     if(rows.slice(index,end).some(({w,r})=>w>(bestW.get(r)??Infinity)||r>(bestR.get(w)??Infinity))) {records.add(id);break;}
+     for(let i=index;i<end;i++){
+       const {w,r}=rows[i];bestW.set(r,Math.max(w,bestW.get(r)||0));bestR.set(w,Math.max(r,bestR.get(w)||0));
+     }
+     index=end;
+   }
+ }
+ return {habit:days.size,sessions:days.size,weeks:weeks.size,balance:groups.size,variety:seen.size,record:records.size};
+}
+const unlocked=(id,gym)=>!id||(gym[id]||0)>=goals[id][3];
 const zones = [
  ['Гнилой лес','🌿','Аконт, Король клыков','♜','#7cba7a', [
    ['Гоблин-засадник','🟢',22,[['Ржавый клинок',7],['Наскок',11]]],
@@ -47,11 +93,11 @@ const zones = [
  ], [120,[['Суд звёзд',0,'charge'],['Падение солнца',29],['Венец пустоты',16,'drain']],[['Закон пустоты',21,'pierce'],['Смерть звезды',0,'charge'],['Последний рассвет',29,'poison']]]]
 ];
 const cap=(x,a,b)=>Math.max(a,Math.min(x,b));
-function makeHero(type, t, equipped){
- const max=classes[type][3]+(t.hp||0);
- return {type,max,hp:max,base:classes[type][4]+Math.floor((t.push||0)/5),boost:Math.floor((t.pull||0)/8),
+function makeHero(loadout, t){
+ const max=70+(t.hp||0);
+ return {weapon:loadout.weapon,skills:[...loadout.skills],relic:loadout.relic,max,hp:max,base:weapons[loadout.weapon][1]+Math.floor((t.push||0)/5),boost:Math.floor((t.pull||0)/8),
   agility:Math.floor((t.legs||0)/7),ward:Math.floor((t.core||0)/3),potions:2,used:0,gold:0,level:1,
-  armor:0,charge:0,poison:0,relics:equipped?[equipped]:[],power:0,saved:false,first:true};
+  armor:0,charge:0,poison:0,power:0,saved:false,first:true};
 }
 function enemy(zone, elite, boss, rand){
  const z=zones[zone], row=boss?null:(elite?z[5][2]:z[5][Math.floor(rand()*2)]);
@@ -61,21 +107,24 @@ function enemy(zone, elite, boss, rand){
 }
 function intent(e){return e.actions[e.turn%e.actions.length];}
 function heroAttack(h, e, act) {
- const log=[]; let damage=0, evade=false, pierce=false; const has=id=>h.relics.includes(id);
+ const log=[]; let damage=0, evade=false, pierce=false; const has=id=>h.relic===id;
  const heal=n=>{const before=h.hp;h.hp=cap(h.hp+n,0,h.max);return h.hp-before;};
  if(act==='hit'){
-   damage=h.base+h.power+(h.first&&has('moon')?12:0);h.first=false;h.charge=Math.min(3,h.charge+1);
+   damage=h.base+h.power+(h.first&&h.weapon==='edge'?6:0);h.first=false;pierce=h.weapon==='bow';h.charge=Math.min(3,h.charge+1);
  }else if(act==='guard'){
    h.armor+=12+h.agility+Math.floor(h.power/2);h.charge=Math.min(3,h.charge+2);log.push('Защита выставлена.');
- }else if(act==='skill'&&h.charge===3){
-   h.charge=0;damage=h.base*2+h.power+h.boost;
-   if(h.type==='knight'){h.armor+=12;damage+=2;}
-   if(h.type==='rogue'){evade=true;pierce=true;damage+=3;}
-   if(h.type==='mage'){e.burn=2;damage+=5;}
-   if(has('pact')){h.hp=Math.max(1,h.hp-4);damage+=9;}
-   if(has('lens')){damage+=4;pierce=true;}
+ }else if(act.startsWith('skill:')&&h.charge===3&&h.skills.includes(act.slice(6))){
+   const id=act.slice(6);
+   h.charge=id==='storm'?1:0;damage=h.base*2+h.power+h.boost;
+   if(id==='counter'){h.armor+=12;damage+=2;}
+   if(id==='ambush'){evade=true;pierce=true;damage+=3;}
+   if(id==='flame'){e.burn=2;damage+=5;}
+   if(id==='storm'){evade=true;damage+=5;}
+   if(id==='aegis'){h.armor+=18;log.push('Клятва стража: +'+heal(8)+' HP.');}
+   if(h.weapon==='staff'||h.weapon==='starstaff')damage+=4;
+   if(h.weapon==='starstaff')pierce=true;
  }else if(act==='potion'&&h.potions>0){
-   h.potions--;h.used++;log.push('Зелье: +'+heal(25+(has('flask')?12:0))+' HP.');
+   h.potions--;h.used++;log.push('Зелье: +'+heal(25)+' HP.');
  }else return null;
  const [label, pain, kind]=intent(e);
  const strike=(n,bypass=false)=>{const blocked=bypass?0:Math.min(e.armor,n);e.armor-=blocked;e.hp=Math.max(0,e.hp-n+blocked);return n-blocked;};
@@ -102,38 +151,36 @@ function heroAttack(h, e, act) {
  return log;
 }
 function prepare(h){
- h.armor=h.ward+(h.relics.includes('ember')?9:0);h.poison=0;
- h.charge=h.relics.includes('crown')?3:0;h.saved=false;h.first=true;
- if(h.relics.includes('map'))h.hp=Math.min(h.max,h.hp+7);
+ h.armor=h.ward;h.poison=0;h.charge=0;h.saved=false;h.first=true;
 }
-function pickLoot(h,rand){
- const a=Object.keys(relics).filter(k=>!h.relics.includes(k));
- for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
- return a.slice(0,2);
-}
-function loadUnlocks(storage) {
- try{const parsed=JSON.parse(storage.getItem('workout-ashen-unlocks-v1')||'[]');return Array.isArray(parsed)?parsed.filter(id=>Object.hasOwn(trials,id)):[];}
- catch{return [];}
-}
-function mount(root, getTraining, {rand=Math.random, storage=globalThis.localStorage}={}) {
- let unlocked=new Set(loadUnlocks(storage)), chosen='', difficulty='normal', zone=0, h, e, training=getTraining();
- let mode='menu', log=[], options=[], notice='', eliteWon=false;
+function mount(root,getTraining,getGym,{rand=Math.random}={}){
+ const loadoutKey='workout-ashen-loadout-v2';
+ let loadout={weapon:'sword',skills:['counter','flame'],relic:''};
+ try{
+   const stored=JSON.parse(localStorage.getItem(loadoutKey)||'null');
+   if(stored&&Object.hasOwn(weapons,stored.weapon)&&Array.isArray(stored.skills)&&stored.skills.length===2&&new Set(stored.skills).size===2&&stored.skills.every(k=>Object.hasOwn(skills,k))&&(!stored.relic||Object.hasOwn(relics,stored.relic))){
+     loadout={weapon:stored.weapon,skills:stored.skills,relic:stored.relic||''};
+   }
+ }catch{}
+ const saveBuild=()=>{try{localStorage.setItem(loadoutKey,JSON.stringify(loadout));}catch{}};
+ let difficulty='normal',zone=0,h,e,training=getTraining(),gym=getGym();
+ let mode='menu',log=[],eliteWon=false;
  const html=(tag,s)=>'<'+tag+'>'+s+'</'+tag+'>';
- function award(id){
-   if(unlocked.has(id))return;
-   unlocked.add(id);
-   try{storage.setItem('workout-ashen-unlocks-v1',JSON.stringify([...unlocked]));}catch{}
-   notice='Открыта реликвия: '+relics[trials[id][2]][0]+'! Её можно взять в следующий поход.';
- }
  function begin(elite,boss){
    prepare(h);e=enemy(zone,elite,boss,rand);
    if(difficulty==='hard'){e.hp=e.max=Math.ceil(e.max*1.14);}
    log=[];mode='battle';
  }
- function start(type){
-   training=getTraining();
-   if(training.days>=3)award('habit');
-   h=makeHero(type,training,chosen);zone=0;eliteWon=false;notice='';mode='route';
+ function refresh(){
+   training=getTraining();gym=getGym();
+   if(!unlocked(weapons[loadout.weapon][3],gym))loadout.weapon='sword';
+   if(loadout.relic&&!unlocked(relics[loadout.relic][2],gym))loadout.relic='';
+   for(let i=0;i<2;i++){
+     if(!unlocked(skills[loadout.skills[i]][2],gym))loadout.skills[i]=Object.keys(skills).find(k=>k!==loadout.skills[1-i]&&!skills[k][2]);
+   }
+ }
+ function start(){
+   refresh();h=makeHero(loadout,training);zone=0;eliteWon=false;mode='route';
  }
  function action(act){
    const lines=heroAttack(h,e,act);if(!lines)return;
@@ -142,17 +189,14 @@ function mount(root, getTraining, {rand=Math.random, storage=globalThis.localSto
    if(e.hp>0)return;
    h.gold+=e.boss?22:e.elite?20:9;
    if(e.boss){
-     if(zone===0&&h.used===0)award('hunter');
-     if(zone===1)award('abyss'); if(zone===2)award('iron'); if(zone===3)award('divine');
      mode=zone===3?'victory':'gate';
      h.level++;h.power+=4;h.max+=6;h.hp=Math.min(h.max,h.hp+21);h.potions=Math.min(3,h.potions+1);
    }else{
      eliteWon=e.elite;
-     options=pickLoot(h,rand);mode='loot';
+     mode='loot';
    }
  }
- const btn=(act,title,desc='',disabled=false,style='')=>'<button type="button" class="quest-btn '+style+'" data-quest="'+act+'"'+(disabled?' disabled':'')+'><b>'+title+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</button>';
- const rel=(id,act,style)=>btn(act,relics[id][2]+' '+relics[id][0],relics[id][1],false,style);
+ const btn=(act,title,desc='',disabled=false,style='')=>'<button type="button" class="quest-btn '+style+'" data-quest="'+act+'"'+(/^(weapon|ability|equip):/.test(act)?' aria-pressed="'+(style==='selected')+'"':'')+(disabled?' disabled':'')+'><b>'+title+'</b>'+(desc?'<small>'+desc+'</small>':'')+'</button>';
  const grid=s=>'<div class="quest-grid">'+s+'</div>';
  const glyph=['♜','♞','⬡','☼'];
  const masks=[
@@ -173,34 +217,37 @@ function mount(root, getTraining, {rand=Math.random, storage=globalThis.localSto
    root.style.setProperty('--realm',z[4]);
    let body='';
    if(mode==='menu'){
-     const list=[...unlocked].map(id=>trials[id][2]);
+     const kit=(title,rows)=>'<div class="quest-kicker">'+title+'</div>'+grid(rows.join(''));
+     const lockedText=id=>id&&!unlocked(id,gym)?' · Закрыто: '+goals[id][0]:'';
+     const ability=(slot)=>Object.entries(skills).map(([id,f])=>btn('ability:'+slot+':'+id,f[0],f[1]+lockedText(f[2]),!unlocked(f[2],gym),loadout.skills[slot]===id?'selected':''));
      body=art(z,'✶')+html('h2','Хроники Пепла')+
-     html('p','Четыре земли. Четыре босса. Выбери героя и собери билд из реликвий. Сражения пошаговые: следующий ход врага виден заранее.')+
-     '<div class="quest-kicker">КЛАСС ГЕРОЯ</div>'+grid(Object.entries(classes).map(([k,c])=>btn('start:'+k,c[1]+' '+c[0],c[2])).join(''))+
+     html('p','Ты играешь за одного героя. Собери ему оружие, две способности из любых школ и одну реликвию. Боссы меняют тактику, а особое снаряжение открывается за реальные достижения в зале.')+
+     '<div class="quest-row">'+btn('start','Начать поход',weapons[loadout.weapon][0]+' · '+loadout.skills.map(id=>skills[id][0]).join(' · '),false,'power')+'</div>'+
+     kit('ОРУЖИЕ',Object.entries(weapons).map(([id,w])=>btn('weapon:'+id,w[0],w[2]+lockedText(w[3]),!unlocked(w[3],gym),loadout.weapon===id?'selected':'')))+
+     kit('СПОСОБНОСТЬ I',ability(0))+kit('СПОСОБНОСТЬ II',ability(1))+
+     kit('РЕЛИКВИЯ',[btn('equip:','Без реликвии','',false,!loadout.relic?'selected':''),...Object.entries(relics).map(([id,f])=>btn('equip:'+id,f[0],f[1]+lockedText(f[2]),!unlocked(f[2],gym),loadout.relic===id?'selected':''))])+
      '<div class="quest-row">'+btn('difficulty',difficulty==='hard'?'Сложность: Герой':'Сложность: Обычная',difficulty==='hard'?'У врагов на 14% больше здоровья.':'Нажми, чтобы усложнить поход.')+'</div>'+
-     '<details class="quest-details" open><summary>Испытания и стартовые реликвии</summary>'+
-     '<p>Открытые награды сохраняются в этом браузере. В поход можно взять одну.</p>'+
-     (list.length?grid(btn('equip:','Без реликвии','',false,!chosen?'selected':'')+list.map(k=>rel(k,'equip:'+k,chosen===k?'selected':'')).join('')):'')+
-     '<ul>'+Object.entries(trials).map(([k,v])=>'<li><b>'+(unlocked.has(k)?'✓ ': '○ ')+v[0]+'</b>: '+v[1]+' <strong>→ '+relics[v[2]][0]+'</strong></li>').join('')+'</ul></details>'+
-     '<p class="quest-caption">Дневник за 28 дней: '+(training.days||0)+' дн. · Выносливость +'+(training.hp||0)+' HP · Бонусы групп мышц ограничены, вес поднимать ради игры не нужно.</p>';
+     '<details class="quest-details" open><summary>Достижения в зале и награды</summary>'+
+     '<p>Засчитываются уже записанные тренировки. Прогресс берётся из дневника, включая старые записи, и совпадает на устройствах с одной историей. Игра ничего не записывает в дневник.</p>'+
+     '<ul>'+Object.entries(goals).map(([k,v])=>'<li><b>'+(unlocked(k,gym)?'✓ ': '○ ')+v[0]+' · '+Math.min(gym[k]||0,v[3])+'/'+v[3]+'</b>: '+v[1]+' <strong>→ '+v[2]+'</strong></li>').join('')+'</ul></details>'+
+     '<p class="quest-caption">Дневник за 28 дней: '+(training.days||0)+' дн. · Выносливость +'+(training.hp||0)+' HP · Бонусы ограничены. Не нужно повышать вес ради игры.</p>';
    }else if(mode==='route'){
      body=art(z,z[1])+html('h2',z[0])+html('p','Выбери дорогу. После неё предстоит бой с боссом в этой земле.')+
-     grid(btn('path:normal','Главная тропа','Обычный противник. После победы: добыча или отдых.')+
-          btn('path:elite','Охота на элиту','Более сильный противник. После победы: реликвия и +10 HP.'));
+     grid(btn('path:normal','Главная тропа','Обычный противник. После победы: отдых или усиление на этот поход.')+
+          btn('path:elite','Охота на элиту','Более сильный противник. После победы: более сильное временное усиление или отдых.'));
    }else if(mode==='battle'){
      const [label,pain,kind]=intent(e);
      body=art(z,e.icon,e.boss)+html('h2',e.name)+(e.boss?'<div class="quest-kicker">БОСС · ФАЗА '+(e.phase===1?'I':'II')+'</div>':'')+
      '<div class="quest-meter"><label for="quest-enemy-hp">Враг: '+e.hp+' / '+e.max+' HP'+(e.armor?' · Броня '+e.armor:'')+(e.burn?' · Горит':'')+'</label><progress id="quest-enemy-hp" value="'+e.hp+'" max="'+e.max+'"></progress></div>'+
      '<p class="quest-intent"><b>Следующий ход:</b> '+label+(pain?' · '+pain+' урона':'')+({armor:' · 12 брони',poison:' · отрава при попадании',pierce:' · частично пробивает блок',drain:' · лечит врага при попадании',charge:' · подготовка'}[kind]||'')+'</p>'+
      grid(btn('hit','Удар','+'+1+' заряд')+btn('guard','Блок','Щит на ход · +2 заряда')+
-        btn('skill',classes[h.type][5],h.charge+'/3 · '+({knight:'урон и щит',rogue:'пробой брони и уклонение',mage:'урон и ожог'}[h.type]),h.charge<3,'power')+
+        h.skills.map(id=>btn('skill:'+id,skills[id][0],h.charge+'/3 · '+skills[id][1],h.charge<3,'power')).join('')+
         btn('potion','Зелье · '+h.potions,'Лечение за ход',h.potions<=0))+
      '<p class="quest-log" aria-live="polite">'+(log.length?log.join(' '):'Смотри на следующий ход врага перед выбором действия.')+'</p>';
    }else if(mode==='loot'){
      body=html('h2',eliteWon?'Элита повержена':'Победа на тропе')+
-     html('p',eliteWon?'Выбери реликвию. За победу над элитой она даст ещё +10 HP.':'Реликвия усилит билд, а передышка восстановит здоровье.')+
-     grid(options.map(id=>rel(id,'loot:'+id)).join('')+btn('rest','Передышка','+24 HP. Можно выбрать вместо реликвии.',eliteWon&&options.length>0))+
-     html('p','Золото можно потратить у алхимика. Сначала выбери добычу.');
+     html('p','Перед боссом выбери передышку или временно усили оружие. Особые реликвии открываются только за тренировки.')+
+     grid(btn('sharpen','Заточить оружие','+'+(eliteWon?3:2)+' урона до конца похода.')+btn('rest','Передышка','+'+(eliteWon?31:24)+' HP.'));
    }else if(mode==='camp'){
      body=html('h2','У костра перед боссом')+html('p','Тебя ждёт '+z[2]+'.')+
      grid(btn('buy','Зелье у алхимика','18 золота',h.gold<18||h.potions>=3)+btn('boss','Войти к боссу','Следующий бой начнётся сразу.',false,'power'));
@@ -210,42 +257,48 @@ function mount(root, getTraining, {rand=Math.random, storage=globalThis.localSto
    }else{
      body=art(z,mode==='victory'?'✶':'☾')+html('h2',mode==='victory'?'Пепел рассеялся':'Поход окончен')+
      html('p',mode==='victory'?'Астраэль повержен. Все четыре земли освобождены.':'Ты дошёл до земли «'+z[0]+'».')+
-     html('p','Снаряжение и усиления похода сбросятся. Награды за испытания останутся.')+btn('menu','В лагерь','Начать новый поход или сменить класс.');
+     html('p','Усиления похода сбросятся. Награды за тренировки остаются доступны из дневника.')+btn('menu','В лагерь','Начать новый поход или изменить билд.');
    }
-   const hero=h?'<div class="quest-status"><div class="quest-meter"><label for="quest-hero-hp">'+classes[h.type][0]+' · '+h.hp+' / '+h.max+' HP'+(h.poison?' · Отрава':'')+(h.armor?' · Щит '+h.armor:'')+'</label><progress id="quest-hero-hp" value="'+h.hp+'" max="'+h.max+'"></progress></div><small>Ур. '+h.level+' · '+h.gold+' золота · '+h.potions+' зел.</small></div>':'';
+   const hero=h?'<div class="quest-status"><div class="quest-meter"><label for="quest-hero-hp">'+'Герой · '+h.hp+' / '+h.max+' HP'+(h.poison?' · Отрава':'')+(h.armor?' · Щит '+h.armor:'')+'</label><progress id="quest-hero-hp" value="'+h.hp+'" max="'+h.max+'"></progress></div><small>Ур. '+h.level+' · '+h.gold+' золота · '+h.potions+' зел.</small></div>':'';
    root.innerHTML='<div class="quest-main"><div class="quest-kicker">WORKOUT LOG / ТАКТИЧЕСКИЙ РОГАЛИК</div>'+
      (h?'<div class="quest-road">'+glyph.map((g,i)=>'<span class="'+(i===zone?'current':i<zone?'passed':'')+'" title="'+zones[i][0]+'">'+g+' '+(i+1)+'</span>').join('')+'</div>':'')+
-     hero+(notice?'<p class="quest-award" role="status">'+notice+'</p>':'')+body+
-     (h&&h.relics.length?'<details class="quest-details"><summary>Реликвии похода · '+h.relics.length+'</summary><ul>'+h.relics.map(k=>'<li><b>'+relics[k][0]+':</b> '+relics[k][1]+'</li>').join('')+'</ul></details>':'')+
-     (h&&mode!=='victory'&&mode!=='defeat'?'<details class="quest-details"><summary>Покинуть поход</summary><p>Текущий поход будет потерян. Открытые реликвии останутся.</p>'+btn('menu','Вернуться в лагерь')+'</details>':'')+'</div>';
+     hero+body+
+     (h?'<details class="quest-details"><summary>Билд: '+weapons[h.weapon][0]+'</summary><ul>'+h.skills.map(k=>'<li>'+skills[k][0]+': '+skills[k][1]+'</li>').join('')+(h.relic?'<li>'+relics[h.relic][0]+': '+relics[h.relic][1]+'</li>':'')+'</ul></details>':'')+
+     (h&&mode!=='victory'&&mode!=='defeat'?'<details class="quest-details"><summary>Покинуть поход</summary><p>Текущий поход будет потерян. Награды за тренировки останутся.</p>'+btn('menu','Вернуться в лагерь')+'</details>':'')+'</div>';
  }
  const onClick=ev=>{
    const button=ev.target.closest('[data-quest]');
    if(!button||button.disabled||!root.contains(button))return;
-   const [act,param]=button.dataset.quest.split(':');notice='';
-   if(act==='start'&&mode==='menu'&&Object.hasOwn(classes,param))start(param);
-   else if(act==='equip'&&mode==='menu'&&(!param||[...unlocked].some(k=>trials[k][2]===param)))chosen=param;
+   const [act,param,id]=button.dataset.quest.split(':');
+   if(act==='start'&&mode==='menu')start();
+   else if(act==='weapon'&&mode==='menu'&&Object.hasOwn(weapons,param)&&unlocked(weapons[param][3],gym))loadout.weapon=param;
+   else if(act==='ability'&&mode==='menu'&&(param==='0'||param==='1')&&Object.hasOwn(skills,id)&&unlocked(skills[id][2],gym)){
+     const slot=Number(param),old=loadout.skills[slot];
+     loadout.skills[slot]=id;
+     if(loadout.skills[1-slot]===id)loadout.skills[1-slot]=old;
+   }
+   else if(act==='equip'&&mode==='menu'&&(!param||(Object.hasOwn(relics,param)&&unlocked(relics[param][2],gym))))loadout.relic=param;
    else if(act==='difficulty'&&mode==='menu')difficulty=difficulty==='normal'?'hard':'normal';
    else if(act==='path'&&mode==='route')begin(param==='elite',false);
-   else if(['hit','guard','skill','potion'].includes(act)&&mode==='battle')action(act);
-   else if(act==='loot'&&mode==='loot'&&options.includes(param)){h.relics.push(param);if(eliteWon)h.hp=Math.min(h.max,h.hp+10);mode='camp';}
-   else if(act==='rest'&&mode==='loot'&&(!eliteWon||options.length===0)){h.hp=Math.min(h.max,h.hp+24);mode='camp';}
+   else if(['hit','guard','skill','potion'].includes(act)&&mode==='battle')action(act==='skill'?'skill:'+param:act);
+   else if(act==='sharpen'&&mode==='loot'){h.power+=eliteWon?3:2;mode='camp';}
+   else if(act==='rest'&&mode==='loot'){h.hp=Math.min(h.max,h.hp+(eliteWon?31:24));mode='camp';}
    else if(act==='buy'&&mode==='camp'&&h.gold>=18&&h.potions<3){h.gold-=18;h.potions++;}
    else if(act==='boss'&&mode==='camp')begin(false,true);
    else if(act==='next'&&mode==='gate'){zone++;mode='route';}
    else if(act==='menu'){h=null;zone=0;mode='menu';}
    else return;
+   if(['weapon','ability','equip'].includes(act))saveBuild();
    render();
    const focus=[...root.querySelectorAll('[data-quest]:not([disabled])')].find(x=>x.dataset.quest===button.dataset.quest);
    if(focus)focus.focus({preventScroll:true});
    else if(ev.detail===0)root.querySelector(':scope button:not([disabled])')?.focus({preventScroll:true});
  };
- if(training.days>=3)award('habit');
- render();root.addEventListener('click',onClick);
+ refresh();render();root.addEventListener('click',onClick);
  const dispose=()=>root.removeEventListener('click',onClick);
- dispose.refresh=()=>{if(mode==='menu'){training=getTraining();if(training.days>=3)award('habit');render();}};
+ dispose.refresh=()=>{if(mode==='menu'){refresh();render();}};
  return dispose;
 }
-if(typeof module!=='undefined')module.exports={classes,relics,zones,trials,makeHero,enemy,intent,heroAttack,prepare,pickLoot,loadUnlocks};
-else window.WorkoutQuest={mount};
+if(typeof module!=='undefined')module.exports={weapons,skills,relics,zones,goals,makeHero,enemy,intent,heroAttack,prepare,gymProgress,unlocked};
+else window.WorkoutQuest={mount,gymProgress};
 })();

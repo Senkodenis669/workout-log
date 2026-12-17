@@ -318,7 +318,8 @@ function go(t){preview=null;TAB=t;render();scrollTo(0,0)}
 function render(){if(TAB==='arena'&&gameMode==='quest'&&$('#quest')){disposeArena?.refresh?.();return;}disposeArena?.();disposeArena=null;disposeViewer?.();disposeViewer=null;renderTabs();$('#app').innerHTML=({body:vBody,work:vWork,hist:vHist,prog:vProg,arena:vArena})[TAB]();afterRender()}
 let disposeArena, gameMode='quest';
 function afterRender(){if(use3D&&TAB==='body')mountViewer();if(TAB==='prog')drawProgChart();if(TAB==='arena'){const wrap=$('#arena-wrap');const dispose=gameMode==='quest'
-  ?window.WorkoutQuest?.mount($('#quest'),()=>window.WorkoutArena.bonuses(S.workouts,ex))
+  ?window.WorkoutQuest?.mount($('#quest'),()=>window.WorkoutArena.bonuses(S.workouts,ex),
+    ()=>window.WorkoutQuest.gymProgress(S.workouts,ex,window.WorkoutArena.groupOf))
   :window.WorkoutArena?.mount($('#arena'),()=>S.workouts,ex);
   const switchMode=e=>{const target=e.target.closest('[data-game-mode]');if(!target||target.dataset.gameMode===gameMode)return;gameMode=target.dataset.gameMode;render();$('#arena-wrap [aria-pressed="true"]')?.focus();};
   wrap.addEventListener('click',switchMode);

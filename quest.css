@@ -38,3 +38,5 @@
 .quest-switch button[aria-pressed=true] {border-color:var(--accent);font-weight:bold;}
 @media(max-width:440px){.quest-grid {grid-template-columns:repeat(2,minmax(0,1fr));}.quest-btn {padding:9px 7px;}.quest-status {align-items:stretch;flex-direction:column;gap:0;}.quest-status small {white-space:normal;}}
 .quest-art .quest-portrait {width:min(155px,40%);height:85%;inset:7% auto auto 50%;transform:translateX(-50%);color:var(--realm);filter:drop-shadow(0 0 10px var(--realm));}
+.quest-row + .quest-kicker {margin-top:16px;}
+.quest-btn[aria-pressed=true] b::before {content:"✓ ";color:#f3c790;}
